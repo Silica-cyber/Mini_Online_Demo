@@ -1,47 +1,77 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using Mirror;
+using System.Collections;
 
 public class PlayerController : NetworkBehaviour
 {
-    float moveX;
-    float moveZ;
+    float moveX, moveZ;
+    float smoothTime = 0.01f;
+    float lastInputTime;
 
-    void OnGUI()  // 每帧绘制 UI
+    void OnGUI()
     {
-        // 根据 netId 错开显示位置，避免重叠
-        float yPos = 10 + (netId * 25);  // netId=1 在 y=35，netId=2 在 y=60
-    
-        GUI.Label(new Rect(Screen.width - 400, yPos, 400, 20), 
-            $"玩家 {netId}，isLocalPlayer={isLocalPlayer}， isOwned={isOwned}, moveX={moveX:F3}");
+        float yPos = 10 + (netId * 25);
+        GUI.Label(new Rect(Screen.width - 400, yPos, 400, 20),
+            $"玩家 {netId}，local={isLocalPlayer}，moveX={moveX:F3}");
     }
 
     void Update()
     {
         if (!isLocalPlayer) return;
 
-        // 获取输入（不要在这里乘 Time.deltaTime，因为后面要传给服务器）
         float inputX = Input.GetAxis("Horizontal");
         float inputZ = Input.GetAxis("Vertical");
 
-        // 只在有输入时调用 [Command]，减少网络流量
-        if (inputX != 0 || inputZ != 0)
-        {
-            // 把输入和当前帧的 deltaTime 传给服务器
-            CmdMove(inputX * 5f, inputZ * 5f, Time.deltaTime);
-        }
-
-        // 更新 UI 显示的值（只是为了显示，不用于移动）
         moveX = inputX;
         moveZ = inputZ;
+
+        Vector3 moveThisFrame = new Vector3(inputX, 0, inputZ) * 5f * Time.deltaTime;
+
+        // 客户端直接移动
+        transform.Translate(moveThisFrame, Space.World);
+
+        // 每 0.05 秒告诉服务器我移动了多少
+        if (Time.time - lastInputTime > 0.02f)
+        {
+            lastInputTime = Time.time;
+            CmdSendMove(moveThisFrame, transform.position);
+        }
     }
 
     [Command]
-    void CmdMove(float speedX, float speedZ, float deltaTime)
+    void CmdSendMove(Vector3 moveThisFrame, Vector3 clientPos)
     {
-        // 这段代码在服务器上执行
-        // 服务器移动物体，然后 Network Transform 会自动同步给所有客户端
-        transform.Translate(speedX * deltaTime, 0, speedZ * deltaTime);
+        transform.Translate(moveThisFrame, Space.World);
+
+        if (Vector3.Distance(transform.position, clientPos) > 2f)
+            Debug.LogWarning($"玩家 {netId} 可能作弊");
+
+        RpcSetPosition(transform.position);
     }
+
+    [ClientRpc]
+    void RpcSetPosition(Vector3 pos)
+    {
+        // ✅ 只对其他玩家生效，本地玩家不管
+        if (!isLocalPlayer)
+        {
+            StopCoroutine(nameof(SmoothMove));
+            StartCoroutine(SmoothMove(pos));
+        }
+    }
+
+    IEnumerator SmoothMove(Vector3 targetPos)
+    {
+        Vector3 start = transform.position;
+        float elapsed = 0f;
+        while (elapsed < smoothTime)
+        {
+            transform.position = Vector3.Lerp(start, targetPos, elapsed / smoothTime);
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+        transform.position = targetPos;
+    }
+
+    // ✅ LateUpdate 可以整个删掉，或者留空
 }
