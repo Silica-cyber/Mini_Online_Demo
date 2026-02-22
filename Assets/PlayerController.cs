@@ -24,7 +24,7 @@ public class PlayerController : NetworkBehaviour
         moveX = inputX;
         moveZ = inputZ;
 
-        // ✅ 只发输入，不移动
+        // 只发输入，不移动
         CmdSendInput(inputX, inputZ);
     }
 
@@ -41,7 +41,7 @@ public class PlayerController : NetworkBehaviour
 
     void LateUpdate()
     {
-        // ✅ 所有客户端（包括自己）都用 serverPosition 来显示
+        // 所有客户端（包括自己）都用 serverPosition 来显示
         if (serverPosition != Vector3.zero)
         {
             // 如果是本地玩家，可以稍微预测（可选）
